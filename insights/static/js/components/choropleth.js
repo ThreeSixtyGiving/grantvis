@@ -35,7 +35,7 @@ export const choropleth = {
           <hr class="separator-light">
           <span v-if="chartCardMetadata.instructions" class="hide-print" v-html="chartCardMetadata.instructions"></span>
           <span v-if="chartCardMetadata.commentary" v-html="chartCardMetadata.commentary"></span>
-          <p v-if="totalNotOnMap > 0">{{totalNotOnMap.toLocaleString()}} grants are not shown as they did not include enough information to determine geography.</p>
+          <p v-if="notOnMapMessage">{{notOnMapMessage}}.</p>
           </div>
       </div>
     `,
@@ -60,6 +60,7 @@ export const choropleth = {
       chartCardMetadata: chartCardMetadata[this.dataId],
       layerData: this.createLayerData(),
       totalNotOnMap: 0,
+      totalInternational: 0,
       totalOnMap: 0,
     };
   },
@@ -71,6 +72,19 @@ export const choropleth = {
         beneficiary: 'grant location',
       };
       return `Distribution of Grants by ${labels[this.geoType] || labels.best}`;
+    },
+    notOnMapMessage() {
+      const parts = [];
+
+      if (this.totalNotOnMap > 0) {
+        parts.push(`${this.totalNotOnMap.toLocaleString()} grants did not have enough information to determine geography`);
+      }
+
+      if (this.totalInternational > 0) {
+        parts.push(`${this.totalInternational.toLocaleString()} grants were made to organisations based outside the UK`);
+      }
+
+      return parts.join(' and ');
     },
   },
   watch: {
@@ -123,19 +137,31 @@ export const choropleth = {
       return layerData;
     },
     updateTotalNotOnMap(field) {
-      /* Total not on map = those aggregated under the key 'undertermined' note this is not the norm */
+      /* Total excluded from map = those aggregated under the key 'undetermined' note this is not the norm */
+      let totalExcluded = 0;
       for (let bucket of this.dataAll.aggregations[field].buckets){
         if (bucket.key === 'Undetermined'){
-          this.totalNotOnMap = bucket.doc_count;
+          totalExcluded = bucket.doc_count;
           break;
         }
       }
 
+      this.totalInternational = 0;
+      if (this.geoType !== 'beneficiary') {
+        for (let bucket of this.dataAll.aggregations.geoCategory.buckets){
+          if (bucket.key === 'International'){
+            this.totalInternational = bucket.doc_count;
+            break;
+          }
+        }
+      }
+      this.totalNotOnMap = Math.max(0, totalExcluded - this.totalInternational);
+
       /* selection has happened only count selected */
       if (this.currentApiUrl.searchParams.getAll(field).length){
-        this.totalOnMap = this.dataAll.aggregations[field].buckets.filter((item) => item.selected).reduce((total, item) => total + item.doc_count, 0) - this.totalNotOnMap;
+        this.totalOnMap = this.dataAll.aggregations[field].buckets.filter((item) => item.selected).reduce((total, item) => total + item.doc_count, 0) - totalExcluded;
       } else {
-        this.totalOnMap = this.dataAll.aggregations[field].buckets.reduce((total, item) => total + item.doc_count, 0) - this.totalNotOnMap;
+        this.totalOnMap = this.dataAll.aggregations[field].buckets.reduce((total, item) => total + item.doc_count, 0) - totalExcluded;
       }
 
 
