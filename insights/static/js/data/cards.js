@@ -33,6 +33,13 @@ const chartCardMetadata = {
     "chartType": "bar-horizontal",
     "filterer": { type: "finder" }
   },
+  "bestCountryName": {
+    "title": "All Countries",
+    "instructions": "<p>Click on the bars or labels to select one or more countries.</p>",
+    "color": "red",
+    "chartType": "bar-horizontal",
+    "filterer": { type: "finder" }
+  },
   "recipientRegionName": {
     "title": "Best available UK country and region",
     "instructions": "<p>Click on the bars or labels to select one or more countries.</p>",
@@ -53,6 +60,13 @@ const chartCardMetadata = {
     "chartType": "bar-horizontal",
     "filterer": { type: "finder" }
   },
+  "recipientOrgCountryName": {
+    "title": "All Countries",
+    "instructions": "<p>Click on the bars or labels to select one or more countries.</p>",
+    "color": "red",
+    "chartType": "bar-horizontal",
+    "filterer": { type: "finder" }
+  },
   "recipientOrgRegionName": {
     "title": "Recipient Organisation UK country and region",
     "instructions": "<p>Click on the bars or labels to select one or more countries.</p>",
@@ -69,6 +83,13 @@ const chartCardMetadata = {
   "recipientOrgCountyName": {
     "title": "Recipient Organisation county",
     "instructions": "<p>Click on the bars or labels to select one or more counties.</p>",
+    "color": "red",
+    "chartType": "bar-horizontal",
+    "filterer": { type: "finder" }
+  },
+  "beneficiaryCountryName": {
+    "title": "All Countries",
+    "instructions": "<p>Click on the bars or labels to select one or more countries.</p>",
     "color": "red",
     "chartType": "bar-horizontal",
     "filterer": { type: "finder" }

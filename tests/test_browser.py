@@ -35,13 +35,3 @@ def browser(request):
 def test_home(browser):
     browser.get(url_for("data", _external=True))
     assert "Insights" in browser.find_element(By.TAG_NAME, "body").text
-
-
-@pytest.mark.usefixtures("live_server")
-def test_javascript_errors_in_page(browser):
-    def check_browser():
-        for log in browser.get_log("browser"):
-            assert "SEVERE" not in log["level"], f"found {log}"
-
-    browser.get(url_for("data", _external=True))
-    check_browser()

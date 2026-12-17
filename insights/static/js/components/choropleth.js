@@ -19,7 +19,7 @@ export const choropleth = {
         <a name="map" />
           <div class="base-card__content" >
                   <header class="base-card__header" style="display: flex; align-items: center;" >
-                      <h3 class="base-card__heading" >{{ chartCardMetadata.title }}</h3>
+                      <h3 class="base-card__heading" >{{ mapTitle }}</h3>
                       <h4 class="base-card__subheading" style="margin-left: 5px">
                           ({{totalOnMap.toLocaleString()}} grants)
                       </h4>
@@ -35,7 +35,7 @@ export const choropleth = {
           <hr class="separator-light">
           <span v-if="chartCardMetadata.instructions" class="hide-print" v-html="chartCardMetadata.instructions"></span>
           <span v-if="chartCardMetadata.commentary" v-html="chartCardMetadata.commentary"></span>
-          <p v-if="totalNotOnMap > 0">{{totalNotOnMap.toLocaleString()}} grants are not shown as they did not include enough information to determine geography.</p>
+          <p v-if="notOnMapMessage">{{notOnMapMessage}}.</p>
           </div>
       </div>
     `,
@@ -47,6 +47,7 @@ export const choropleth = {
     dataAll: { type: Object },
     dataId: { type: String },
     currentApiUrl: { type: URL },
+    geoType: { type: String, default: 'best' },
   },
 
   data: function () {
@@ -59,8 +60,32 @@ export const choropleth = {
       chartCardMetadata: chartCardMetadata[this.dataId],
       layerData: this.createLayerData(),
       totalNotOnMap: 0,
+      totalInternational: 0,
       totalOnMap: 0,
     };
+  },
+  computed: {
+    mapTitle() {
+      const labels = {
+        best: 'best available location',
+        recipient_org: 'recipient organisation location',
+        beneficiary: 'grant location',
+      };
+      return `Distribution of Grants by ${labels[this.geoType] || labels.best}`;
+    },
+    notOnMapMessage() {
+      const parts = [];
+
+      if (this.totalNotOnMap > 0) {
+        parts.push(`${this.totalNotOnMap.toLocaleString()} grants did not have enough information to determine geography`);
+      }
+
+      if (this.totalInternational > 0) {
+        parts.push(`${this.totalInternational.toLocaleString()} grants were made to organisations based outside the UK`);
+      }
+
+      return parts.join(' and ');
+    },
   },
   watch: {
     'dataAll': {
@@ -74,46 +99,69 @@ export const choropleth = {
       },
       deep: true
     },
+    'geoType': function () {
+      this.layerData = this.createLayerData();
+      this.updateMap();
+    },
   },
   methods: {
     createLayerData() {
+      const fieldsByGeoType = {
+        best: { region: "recipientRegionName", district: "recipientDistrictName" },
+        recipient_org: { region: "recipientOrgRegionName", district: "recipientOrgDistrictName" },
+        beneficiary: { region: "beneficiaryRegionName", district: "beneficiaryDistrictName" },
+      };
+      const fields = fieldsByGeoType[this.geoType] || fieldsByGeoType.best;
+
       let layerData = [
         {
           layerName: "regionCountryLayer",
-          field: "recipientRegionName",
-          areas: this.dataAll.aggregations.recipientRegionName.buckets,
+          field: fields.region,
+          areas: this.dataAll.aggregations[fields.region].buckets,
           layerBoundariesJsonFile: "country_region.geojson",
           popupHandler: function (layer) {
             /* This is outside of the vuejs scopes so need to do things a slightly different way */
-            return `<a href="#" data-filter="recipientRegionName" data-url='${layer.feature.properties.url}' onClick="this.dispatchEvent(new Event('map-select', {bubbles: true}));" >${layer.feature.properties.name} : ${layer.feature.properties.grantCount.toLocaleString()} grants</a>`;
+            return `<a href="#" data-filter="${fields.region}" data-url='${layer.feature.properties.url}' onClick="this.dispatchEvent(new Event('map-select', {bubbles: true}));" >${layer.feature.properties.name} : ${layer.feature.properties.grantCount.toLocaleString()} grants</a>`;
           },
         },
         {
           layerName: "laLayer",
-          field: "recipientDistrictName",
-          areas: this.dataAll.aggregations.recipientDistrictName.buckets,
+          field: fields.district,
+          areas: this.dataAll.aggregations[fields.district].buckets,
           layerBoundariesJsonFile: "lalt.geojson",
           popupHandler: function (layer) {
-            return `<a href="#" data-filter="recipientDistrictName" data-url="${layer.feature.properties.url}" onClick="this.dispatchEvent(new Event('map-select', {bubbles: true}));" >${layer.feature.properties.name} : ${layer.feature.properties.grantCount.toLocaleString()} grants</a>`;
+            return `<a href="#" data-filter="${fields.district}" data-url="${layer.feature.properties.url}" onClick="this.dispatchEvent(new Event('map-select', {bubbles: true}));" >${layer.feature.properties.name} : ${layer.feature.properties.grantCount.toLocaleString()} grants</a>`;
           },
         }
       ]
       return layerData;
     },
     updateTotalNotOnMap(field) {
-      /* Total not on map = those aggregated under the key 'undertermined' note this is not the norm */
+      /* Total excluded from map = those aggregated under the key 'undetermined' note this is not the norm */
+      let totalExcluded = 0;
       for (let bucket of this.dataAll.aggregations[field].buckets){
         if (bucket.key === 'Undetermined'){
-          this.totalNotOnMap = bucket.doc_count;
+          totalExcluded = bucket.doc_count;
           break;
         }
       }
 
+      this.totalInternational = 0;
+      if (this.geoType !== 'beneficiary') {
+        for (let bucket of this.dataAll.aggregations.geoCategory.buckets){
+          if (bucket.key === 'International'){
+            this.totalInternational = bucket.doc_count;
+            break;
+          }
+        }
+      }
+      this.totalNotOnMap = Math.max(0, totalExcluded - this.totalInternational);
+
       /* selection has happened only count selected */
       if (this.currentApiUrl.searchParams.getAll(field).length){
-        this.totalOnMap = this.dataAll.aggregations[field].buckets.filter((item) => item.selected).reduce((total, item) => total + item.doc_count, 0) - this.totalNotOnMap;
+        this.totalOnMap = this.dataAll.aggregations[field].buckets.filter((item) => item.selected).reduce((total, item) => total + item.doc_count, 0) - totalExcluded;
       } else {
-        this.totalOnMap = this.dataAll.aggregations[field].buckets.reduce((total, item) => total + item.doc_count, 0) - this.totalNotOnMap;
+        this.totalOnMap = this.dataAll.aggregations[field].buckets.reduce((total, item) => total + item.doc_count, 0) - totalExcluded;
       }
 
 
@@ -121,6 +169,8 @@ export const choropleth = {
     updateMap() {
 
       var component = this;
+      const regionField = this.layerData[0].field;
+      const districtField = this.layerData[1].field;
 
       function getColor(d, maxGrantCount) {
         d = d / maxGrantCount;
@@ -144,16 +194,16 @@ export const choropleth = {
         let opacity = 0.7;
 
         /* A selection has happened */
-        if (searchParams.getAll("recipientDistrictName").length && feature.properties.LAD20NM) {
-          if (searchParams.getAll("recipientDistrictName").includes(feature.properties.name)) {
+        if (searchParams.getAll(districtField).length && feature.properties.LAD20NM) {
+          if (searchParams.getAll(districtField).includes(feature.properties.name)) {
             opacity = 0.7;
           } else {
             opacity = 0;
           }
         }
 
-        if (searchParams.getAll("recipientRegionName").length && feature.properties.nuts118nm) {
-          if (searchParams.getAll("recipientRegionName").includes(feature.properties.name)) {
+        if (searchParams.getAll(regionField).length && feature.properties.nuts118nm) {
+          if (searchParams.getAll(regionField).includes(feature.properties.name)) {
             opacity = 0.7;
           } else {
             opacity = 0;
@@ -247,8 +297,10 @@ export const choropleth = {
       if (!this.zoomControl) {
         return;
       }
+      const regionField = this.layerData[0].field;
+      const districtField = this.layerData[1].field;
+
       /* Toggle the two layers based on zoom level */
-      /* Todo make generic */
       if (this.map.getZoom() > 7) {
         /* more detailed layer*/
         if (this.map.hasLayer(this.regionCountryLayer)) {
@@ -257,14 +309,14 @@ export const choropleth = {
 
         if (!this.map.hasLayer(this.laLayer)) {
           this.laLayer.addTo(this.map);
-          this.updateTotalNotOnMap("recipientDistrictName");
+          this.updateTotalNotOnMap(districtField);
         }
 
       } else {
         /* low detail layer */
         if (!this.map.hasLayer(this.regionCountryLayer)) {
           this.regionCountryLayer.addTo(this.map);
-          this.updateTotalNotOnMap("recipientRegionName");
+          this.updateTotalNotOnMap(regionField);
         }
 
         if (this.map.hasLayer(this.laLayer)) {

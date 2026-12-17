@@ -3,6 +3,11 @@ GrantVis (Insights)
 
 [![Coverage Status](https://coveralls.io/repos/github/ThreeSixtyGiving/insights-ng/badge.svg)](https://coveralls.io/github/ThreeSixtyGiving/insights-ng)
 
+GrantVis has no backend database of its own: the browser fetches aggregate
+grant data directly from a GrantNav instance's `/api/aggregates` endpoint
+(see `GRANTNAV_BASE_URL` below), and Flask serves the templates/static
+assets around it.
+
 ## Installation
 
 ### Local
@@ -15,45 +20,30 @@ pip install --upgrade pip
 pip install -r requirements.txt
 pip install -r requirements_dev.txt # if developing
 
-Install postgres (Insights is tested in postgres 12)
-sudo -u postgres createuser -P -e <username>  --interactive
-createdb -U <username> -W insights-ng
-
-export DATABASE_URL=postgresql://<username>:<password>@localhost/insights-ng
-export MAPBOX_STYLE=<mapbox style uri>
-export UPLOADS_FOLDER=/app/uploads
-export DATASTORE_URL=postgresql://<datastore_user>:<datastore_password>@store.data.threesixtygiving.org:5432/360givingdatastore
-export MAPBOX_ACCESS_TOKEN=<mapbox_access_token>
 export FLASK_APP=insights.wsgi:app
 export FLASK_ENV=development # if developing
-
+export MAPBOX_ACCESS_TOKEN=<mapbox_access_token> # required for the choropleth map
+export GRANTNAV_BASE_URL=<grantnav_instance_url> # optional, defaults to https://grantnav.threesixtygiving.org
+export SECRET_KEY=<secret_key> # optional, a random key is generated if unset
 ```
 
-Run [Migrations](#migrations)
-
+Note: GrantNav's `/api/aggregates` endpoint only sends CORS headers for a
+fixed allowlist of origins, so pointing `GRANTNAV_BASE_URL` at the prod
+instance from `http://127.0.0.1:5000` will hit CORS errors in a normal
+browser. Either run against a local GrantNav instance, or use a browser
+instance with web security disabled for local testing against prod.
 
 ### Dokku
 
 ```
-dokku plugin:install https://github.com/dokku/dokku-postgres.git postgres
-
 dokku apps:create insights-ng
 
-dokku postgres:create insightsng_db
-dokku postgres:link insightsng_db insights-ng
-
 dokku config:set insights-ng FLASK_APP=insights.wsgi:app
-dokku config:set insights-ng DATASTORE_URL=postgresql://user:pass@store.data.threesixtygiving.org:5432/360givingdatastore
+dokku config:set insights-ng MAPBOX_ACCESS_TOKEN=<mapbox_access_token>
 
-# Storage for static and cache files
-dokku storage:ensure-directory insights_data_cache
-dokku storage:mount insights-ng /var/lib/dokku/data/storage/insights_data_cache:/insights_data_cache
+# Storage for static files
 dokku storage:ensure-directory insights_static
 dokku storage:mount insights-ng /var/lib/dokku/data/storage/insights_static:/insights_static
-
-# Import data from 360Giving datastore
-dokku run insights-ng flask data fetch
-dokku run insights-ng flask data geonames
 
 # Recommeneded timeout for nginx
 dokku nginx:set insights proxy-read-timeout 300s
@@ -61,30 +51,14 @@ dokku proxy:build-config insights-ng
 
 ```
 
-## Migrations
-
-```
-flask db migrate
-flask db upgrade
-```
-
-## Fetch data
-
-```
-flask data fetch
-flask data geonames
-```
-
 ## Update requirements
-
-We target python3.6 for our requirements.
 
 Use `pip-compile` provided by `pip-tools` package to process requirements .in files.
 
 ```
 pip install pip-tools
 pip-compile requirements.in 
-pip-compile dev-requirements.in 
+pip-compile requirements_dev.in 
 ```
 
 ## Run
